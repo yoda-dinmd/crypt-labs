@@ -1,0 +1,168 @@
+\documentclass{utmreport}
+\newcommand{\ReportTitle}{Public-Key Cryptography}
+\newcommand{\ReportSubtitle}{\ReportCourse{} Laboratory Work}
+\input{../latex/report-common.tex}
+\setlength{\emergencystretch}{2em}
+
+\ExplSyntaxOn
+\ior_new:N \g_lab_results_ior
+\tl_new:N \l_lab_record_tl
+\NewDocumentCommand{\PrintLabResults}{m}
+  {
+    \group_begin:
+    \raggedright \setstretch{1} \ttfamily \fontsize{9}{11}\selectfont
+    \ior_open:Nn \g_lab_results_ior {#1}
+    \ior_str_map_inline:Nn \g_lab_results_ior
+      {
+        \tl_set:Nn \l_lab_record_tl {##1}
+        \regex_replace_once:nnN { (=\x20)([0-9]{89}) }
+          { \1 \c{par} \c{noindent} \2 } \l_lab_record_tl
+        \regex_replace_all:nnN { ([0-9]{88})([0-9]) }
+          { \1 \c{par} \c{noindent} \2 } \l_lab_record_tl
+        \noindent \tl_use:N \l_lab_record_tl \par
+      }
+    \ior_close:N \g_lab_results_ior
+    \group_end:
+  }
+\ExplSyntaxOff
+
+\begin{document}
+\makeutmreporttitlepage
+\tableofcontents
+\clearpage
+
+\begin{utmabstract}[Abstract]
+This laboratory uses Wolfram Language in Wolfram Cloud to implement RSA and ElGamal encryption and to perform a Diffie--Hellman key exchange. The message \texttt{Gafenco Victor} is encoded as an ASCII byte sequence, converted to hexadecimal, then interpreted as a decimal integer. RSA uses a 2048-bit modulus generated in the notebook. ElGamal and Diffie--Hellman use the 2048-bit prime and generator supplied in the assignment. Both decryption procedures recover the original integer and text. Alisa and Bob obtain the same shared secret and derive an identical 256-bit AES key by hashing its fixed-width byte representation with SHA-256. The notebook captures and complete numerical output document the run.
+\utmkeywords{RSA, ElGamal, Diffie--Hellman, AES-256, SHA-256, ASCII, Wolfram Language}
+\end{utmabstract}
+
+\utmintroduction
+The aim of Laboratory Work No.~5 is to examine how public and private values are used for encryption and key agreement. The preparatory task directs the student to study the course materials on ELSE. Task~2.1 requires generating RSA keys with a modulus of at least 2048 bits and encrypting and decrypting a name. Task~2.2 applies ElGamal to the same name. Task~3 requires an exchange between Alisa and Bob with randomly chosen private exponents and a shared key for AES-256.
+
+The experiment was performed in a Wolfram Cloud notebook using exact integer arithmetic. Appendix~\ref{app:captures} contains five screenshots of the Wolfram Language input and captured checks. Appendix~\ref{app:output} gives the exact values from the text export, including the keys, ciphertexts and intermediate values for this laboratory run.
+
+\chapter{Message encoding and group parameters}
+
+\section{Encoding the plaintext}
+The plaintext is \texttt{Gafenco Victor}, with one space separating the surname and given name. \texttt{ToCharacterCode} returns its character codes. Each code is represented by two hexadecimal digits using \texttt{IntegerString}, with the space represented by \texttt{20}. The hexadecimal bytes are joined in their original order and interpreted in base~16 by \texttt{FromDigits}. Figure~\ref{fig:encoding} shows the conversion and its round-trip check.
+
+\begin{table}[!htbp]
+\caption{ASCII encoding of the plaintext}
+\centering
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrrrrrrrrrr}
+\hline
+Character & G & a & f & e & n & c & o & space & V & i & c & t & o & r \\
+Decimal & 71 & 97 & 102 & 101 & 110 & 99 & 111 & 32 & 86 & 105 & 99 & 116 & 111 & 114 \\
+Hex & 47 & 61 & 66 & 65 & 6E & 63 & 6F & 20 & 56 & 69 & 63 & 74 & 6F & 72 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{align}
+H &= \texttt{476166656E636F20566963746F72},\\
+m &= 1447767903716956347395491501469554.
+\end{align}
+To decode, \texttt{IntegerDigits} expands the integer in base 256. \texttt{FromCharacterCode} turns the resulting bytes back into text. The same conversion is applied to the integer produced by each decryption step.
+
+\section{Parameters for ElGamal and Diffie--Hellman}
+Both algorithms use the supplied 2048-bit prime $p$ and $g=2$. The notebook concatenates the decimal fragments of $p$ and computes $q=(p-1)/2$. The verification checks the bit length of $p$, primality of $p$ and $q$, and $g^q\bmod p=1$. Since $q$ is prime and $g\ne 1$, $g$ has order $q$ and generates a subgroup of the multiplicative group modulo $p$. The private and ephemeral exponents for these two algorithms are therefore sampled from $\{1,\ldots,q-1\}$. Figure~\ref{fig:params} shows the parameter setup.
+
+\chapter{Public-key encryption}
+
+\section{Task 2.1. RSA key generation and round trip}
+\begin{enumerate}
+\item Set the public exponent to $e=65537$. Use \texttt{RandomPrime} to generate two candidates $p_{\mathrm{RSA}}$ and $q_{\mathrm{RSA}}$ in the interval $[2^{1023},2^{1024}-1]$.
+\item Form the modulus $n=p_{\mathrm{RSA}}q_{\mathrm{RSA}}$ and compute $\varphi(n)=(p_{\mathrm{RSA}}-1)(q_{\mathrm{RSA}}-1)$. Repeat sampling until the primes are distinct, $n$ has exactly 2048 bits, and $\gcd(e,\varphi(n))=1$.
+\item Compute $d=e^{-1}\bmod\varphi(n)$. The public key is $(n,e)$ and the private key is represented by $(n,d)$. Check $ed\bmod\varphi(n)=1$. In Wolfram Language a negative exponent of $-1$ in \texttt{PowerMod} requests the modular inverse \cite{powermod}.
+\item Check that $0\le m<n$ and encrypt the message integer as $c=m^e\bmod n$. Decrypt as $m'=c^d\bmod n$. Convert $m'$ back to text and compare both the recovered integer and decoded text to their original values.
+\end{enumerate}
+
+The notebook returned \texttt{\{2048, True, True, True, True\}} for the modulus size, message range, inverse, integer recovery and text recovery in that order. Figure~\ref{fig:rsa} records the check. The complete primes, modulus, exponents and ciphertext appear in Appendix~\ref{app:output}.
+
+\section{Task 2.2. ElGamal key generation and round trip}
+\begin{enumerate}
+\item Generate a random private exponent $x$ from $1$ to $q-1$. Compute $y=g^x\bmod p$ and publish $(p,g,y)$.
+\item Check that $0<m<p$ and generate a fresh random ephemeral exponent $k$ from $1$ to $q-1$. Compute the first ciphertext component $c_1=g^k\bmod p$ and the mask $s=y^k\bmod p$. Multiply the message by this mask to obtain $c_2=ms\bmod p$. The ciphertext is $(c_1,c_2)$.
+\item Use the private exponent to recover the mask $s'=c_1^x\bmod p$. Both masks equal $g^{xk}\bmod p$. Since the mask is nonzero modulo $p$, it has a multiplicative inverse. Compute $m'=c_2(s')^{-1}\bmod p$ to cancel it.
+\item Decode $m'$ and compare it with the original message. The notebook returned \texttt{\{True, True, True, True\}} for the message range, mask equality, integer recovery and text recovery in that order.
+\end{enumerate}
+
+Figure~\ref{fig:elgamal} records the ElGamal run. The public value, private and ephemeral exponents, both ciphertext components and both masks are recorded in Appendix~\ref{app:output}.
+
+\chapter{Diffie--Hellman key agreement}
+
+\section{Task 3. Exchange between Alisa and Bob}
+Alisa and Bob independently generate random integers $a$ and $b$, respectively, in the range $1$ to $q-1$. They calculate and exchange their public values
+\begin{equation}
+A=g^a\bmod p,\qquad B=g^b\bmod p.
+\end{equation}
+With the received public value and their own private exponent, each side computes a shared secret:
+\begin{align}
+S_{\mathrm{Alisa}}&=B^a\bmod p,\\
+S_{\mathrm{Bob}}&=A^b\bmod p.
+\end{align}
+Both computations give $g^{ab}\bmod p$. Only $A$ and $B$ are exchanged during the key agreement. The private exponents and computed secrets are retained in the laboratory output for verification.
+
+\section{Deriving the 256-bit AES key}
+Each side uses \texttt{IntegerDigits} in base 256 to encode its secret as 256 bytes in big-endian order. This covers the full width of $p$ and preserves any leading zero bytes. The assignment calls for a 256-bit key. In this run, each party applies SHA-256 to its byte array and uses the 32-byte digest as the key \cite{hash}. The hexadecimal display has two characters per byte.
+
+\begin{center}
+\texttt{8e6317c5b435923ceea098bee30306c2e7e03f33f981b946557d2e159a06e3d4}
+\end{center}
+
+Figure~\ref{fig:dh} records \texttt{\{True, True, 256\}} for the equality of the two secrets, equality of the derived keys and bit length of the key. Appendix~\ref{app:output} gives the exact exponents, public values, secrets and derived keys for both participants.
+
+\utmconclusions
+The RSA experiment generated a 2048-bit modulus and recovered the original message with its private exponent. ElGamal recovered the same message by deriving and inverting the encryption mask. The integer recovered by each algorithm decoded to \texttt{Gafenco Victor}. The Diffie--Hellman exchange produced equal shared secrets on both sides. SHA-256 applied to their fixed-width byte representations yielded the same 256-bit AES key.
+
+\begin{thebibliography}{9}
+\bibitem{powermod}
+Wolfram Research. \textit{PowerMod}. Wolfram Language Documentation.\\
+\url{https://reference.wolfram.com/language/ref/PowerMod.html}
+
+\bibitem{hash}
+Wolfram Research. \textit{Hash}. Wolfram Language Documentation. \url{https://reference.wolfram.com/language/ref/Hash.html}
+\end{thebibliography}
+
+\appendix
+\chapter{Wolfram Cloud notebook captures}\label{app:captures}
+
+\noindent\begin{minipage}{\textwidth}
+\centering
+\includegraphics[width=.77\textwidth]{begin.png}
+\captionof{figure}{ASCII conversion and recovery of the original text}\label{fig:encoding}
+\end{minipage}
+\par\medskip
+\noindent\begin{minipage}{\textwidth}
+\centering
+\includegraphics[width=.77\textwidth]{task21a.png}
+\captionof{figure}{RSA key generation, encryption, decryption and checks}\label{fig:rsa}
+\end{minipage}
+
+\clearpage
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.88\textwidth]{task21b.png}
+\caption{Supplied prime, generator and code for the parameter checks}\label{fig:params}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.88\textwidth]{task22.png}
+\caption{ElGamal key generation, ciphertext computation and recovery checks}\label{fig:elgamal}
+\end{figure}
+
+\clearpage
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{task3.png}
+\caption{Diffie--Hellman public values, shared secrets and AES key derivation}\label{fig:dh}
+\end{figure}
+
+\chapter{Complete numerical output}\label{app:output}
+This appendix reproduces the text export from the notebook. Long decimal integers wrap visually within the page. Each record begins with its field name and an equals sign.
+
+\PrintLabResults{lab5-results.txt}
+
+\end{document}
